@@ -16,6 +16,7 @@ import {
 } from './configEditor.js'
 import { readSchedule, writeSchedule } from './scheduleStore.js'
 import { deleteStoredSessions, listStoredSessions } from './sessionStore.js'
+import { buildDailyHistory } from './dailyHistory.js'
 import { resolveRunCommand } from './runCommand.js'
 import {
     log,
@@ -117,6 +118,18 @@ const ALLOW_SCHEDULE_WRITE = envBool('API_ALLOW_SCHEDULE_WRITE', false)
 
 const RUN_HISTORY = integerSetting('API_RUN_HISTORY', envStr('API_RUN_HISTORY'), 20)
 const DIAG_DIR = envStr('API_DIAGNOSTICS_DIR') ?? path.join(projectRoot, 'diagnostics')
+const LOGS_DIR = path.join(projectRoot, 'logs')
+
+// Web dashboard shell served at GET /. Loaded once at startup; if the file is
+// missing the JSON API index remains at / as before.
+const DASHBOARD_FILE = path.join(__dirname, 'dashboard', 'index.html')
+const DASHBOARD_HTML = (() => {
+    try {
+        return fs.readFileSync(DASHBOARD_FILE, 'utf8')
+    } catch {
+        return null
+    }
+})()
 
 const { command, args } = resolveRunCommand({ projectRoot })
 
@@ -305,6 +318,41 @@ function handleEventStream(req, res, url) {
     req.on('error', cleanup)
 }
 
+function apiIndexPayload() {
+    return {
+        name: pkgName,
+        version: pkgVersion,
+        message: 'Control API',
+        authRequired: Boolean(TOKEN),
+        stateless: true,
+        dashboard: DASHBOARD_HTML != null ? 'GET / (HTML shell, unauthenticated)' : null,
+        endpoints: [
+            'GET /health',
+            'GET /status',
+            'GET /points',
+            'GET /logs',
+            'GET /errors',
+            'GET /history',
+            'GET /history/daily?days=30',
+            'GET /accounts',
+            'GET /sessions',
+            'GET /diagnostics',
+            'GET /events',
+            'GET /config',
+            'GET /config/diff',
+            'POST /config/sync',
+            'GET /schedule',
+            'POST /start',
+            'POST /stop',
+            'POST /restart',
+            'POST /shutdown',
+            'DELETE /sessions/:email',
+            'PUT|PATCH /config',
+            'PUT|PATCH /schedule'
+        ]
+    }
+}
+
 const requestHandler = async (req, res) => {
     let url
     try {
@@ -323,7 +371,11 @@ const requestHandler = async (req, res) => {
         return res.end()
     }
 
-    if (TOKEN && !isAuthorized(req, url)) {
+    // The dashboard shell is served unauthenticated: the page itself contains no
+    // data, its fetches authenticate with the API token like any other client.
+    const isDashboardShell = method === 'GET' && pathname === '/'
+
+    if (TOKEN && !isDashboardShell && !isAuthorized(req, url)) {
         return sendJson(res, 401, {
             error: 'Unauthorized',
             hint: 'Provide the API token via Authorization: Bearer or X-API-Key. Browser EventSource may use ?token= only on /events. All endpoints require authentication while API_TOKEN is set.'
@@ -331,38 +383,21 @@ const requestHandler = async (req, res) => {
     }
 
     try {
+        // dashboard shell
+        if (isDashboardShell) {
+            if (DASHBOARD_HTML != null) {
+                res.writeHead(200, {
+                    'Content-Type': 'text/html; charset=utf-8',
+                    'Cache-Control': 'no-store'
+                })
+                return res.end(DASHBOARD_HTML)
+            }
+            return sendJson(res, 200, apiIndexPayload())
+        }
+
         // index
-        if (method === 'GET' && pathname === '/') {
-            return sendJson(res, 200, {
-                name: pkgName,
-                version: pkgVersion,
-                message: 'Control API',
-                authRequired: Boolean(TOKEN),
-                stateless: true,
-                endpoints: [
-                    'GET /health',
-                    'GET /status',
-                    'GET /points',
-                    'GET /logs',
-                    'GET /errors',
-                    'GET /history',
-                    'GET /accounts',
-                    'GET /sessions',
-                    'GET /diagnostics',
-                    'GET /events',
-                    'GET /config',
-                    'GET /config/diff',
-                    'POST /config/sync',
-                    'GET /schedule',
-                    'POST /start',
-                    'POST /stop',
-                    'POST /restart',
-                    'POST /shutdown',
-                    'DELETE /sessions/:email',
-                    'PUT|PATCH /config',
-                    'PUT|PATCH /schedule'
-                ]
-            })
+        if (method === 'GET' && pathname === '/api') {
+            return sendJson(res, 200, apiIndexPayload())
         }
 
         // health
@@ -417,6 +452,12 @@ const requestHandler = async (req, res) => {
             const limit = clampInt(url.searchParams.get('limit'), 1, RUN_HISTORY, RUN_HISTORY)
             const runs = pm.getHistory().slice(0, limit).map(toHistoryRecord)
             return sendJson(res, 200, { runs, count: runs.length, inMemoryOnly: true })
+        }
+
+        // per-day point history, replayed from logs/YYYY-MM-DD.log files
+        if (method === 'GET' && pathname === '/history/daily') {
+            const days = clampInt(url.searchParams.get('days'), 1, 90, 30)
+            return sendJson(res, 200, buildDailyHistory(LOGS_DIR, days))
         }
 
         // account overview
@@ -812,7 +853,11 @@ server.on('error', err => {
 })
 
 server.listen(PORT, HOST, () => {
-    log('INFO', `${pkgName} control API listening on http://${HOST}:${PORT} (headless - no UI)`)
+    log(
+        'INFO',
+        `${pkgName} control API listening on http://${HOST}:${PORT}` +
+            (DASHBOARD_HTML != null ? ' (web dashboard served at /)' : ' (dashboard file missing - JSON only)')
+    )
     log('INFO', `Launch command: ${command} ${args.join(' ')}`.trim())
     log(
         'INFO',

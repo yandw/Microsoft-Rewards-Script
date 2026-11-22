@@ -1,0 +1,1082 @@
+<!doctype html>
+<html lang="zh-CN">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <title>微软奖励看板</title>
+        <style>
+            :root {
+                --bg: #0f1216;
+                --card: #171c23;
+                --card2: #1e242d;
+                --border: #2a323d;
+                --text: #d7dde5;
+                --dim: #8a94a3;
+                --accent: #4f8cff;
+                --ok: #3ecf8e;
+                --warn: #f0b429;
+                --err: #ef5b5b;
+                --radius: 10px;
+            }
+            * {
+                box-sizing: border-box;
+            }
+            body {
+                margin: 0;
+                background: var(--bg);
+                color: var(--text);
+                font:
+                    14px/1.55 -apple-system,
+                    'PingFang SC',
+                    'Microsoft YaHei',
+                    sans-serif;
+            }
+            .hidden {
+                display: none !important;
+            }
+
+            /* ── token gate ── */
+            #gate {
+                position: fixed;
+                inset: 0;
+                background: var(--bg);
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                z-index: 100;
+            }
+            #gate .box {
+                width: min(380px, 90vw);
+                background: var(--card);
+                border: 1px solid var(--border);
+                border-radius: var(--radius);
+                padding: 28px 24px;
+                text-align: center;
+            }
+            #gate h1 {
+                font-size: 18px;
+                margin: 0 0 6px;
+            }
+            #gate p {
+                color: var(--dim);
+                margin: 0 0 16px;
+                font-size: 13px;
+            }
+            #gate input {
+                width: 100%;
+                padding: 10px 12px;
+                border-radius: 8px;
+                border: 1px solid var(--border);
+                background: var(--card2);
+                color: var(--text);
+                font-size: 14px;
+                outline: none;
+            }
+            #gate input:focus {
+                border-color: var(--accent);
+            }
+            #gate button {
+                margin-top: 12px;
+                width: 100%;
+                padding: 10px;
+                border: 0;
+                border-radius: 8px;
+                background: var(--accent);
+                color: #fff;
+                font-size: 14px;
+                cursor: pointer;
+            }
+            #gate .err {
+                color: var(--err);
+                font-size: 12px;
+                margin-top: 10px;
+                min-height: 16px;
+            }
+
+            /* ── layout ── */
+            header {
+                position: sticky;
+                top: 0;
+                z-index: 10;
+                display: flex;
+                align-items: center;
+                gap: 10px;
+                padding: 10px 16px;
+                background: rgba(15, 18, 22, 0.92);
+                backdrop-filter: blur(6px);
+                border-bottom: 1px solid var(--border);
+            }
+            header h1 {
+                font-size: 16px;
+                margin: 0;
+            }
+            header h1 small {
+                color: var(--dim);
+                font-weight: 400;
+            }
+            header .spacer {
+                flex: 1;
+            }
+            .pill {
+                padding: 3px 12px;
+                border-radius: 999px;
+                font-size: 12px;
+                font-weight: 600;
+                background: var(--card2);
+                border: 1px solid var(--border);
+                color: var(--dim);
+            }
+            .pill.running {
+                color: var(--ok);
+                border-color: var(--ok);
+            }
+            .pill.starting {
+                color: var(--accent);
+                border-color: var(--accent);
+            }
+            .pill.stopping {
+                color: var(--warn);
+                border-color: var(--warn);
+            }
+            main {
+                max-width: 960px;
+                margin: 0 auto;
+                padding: 16px;
+                display: grid;
+                gap: 14px;
+            }
+            .card {
+                background: var(--card);
+                border: 1px solid var(--border);
+                border-radius: var(--radius);
+                padding: 14px 16px;
+                overflow: hidden;
+            }
+            .card h2 {
+                font-size: 14px;
+                margin: 0 0 12px;
+                color: var(--dim);
+                font-weight: 600;
+            }
+            button.act {
+                padding: 7px 14px;
+                border-radius: 8px;
+                border: 1px solid var(--border);
+                background: var(--card2);
+                color: var(--text);
+                cursor: pointer;
+                font-size: 13px;
+            }
+            button.act:hover {
+                border-color: var(--accent);
+            }
+            button.act.primary {
+                background: var(--accent);
+                border-color: var(--accent);
+                color: #fff;
+            }
+            button.act.danger {
+                background: none;
+                border-color: var(--err);
+                color: var(--err);
+            }
+            button.act:disabled {
+                opacity: 0.45;
+                cursor: not-allowed;
+            }
+
+            /* ── banners / toast ── */
+            .banner {
+                padding: 9px 14px;
+                border-radius: 8px;
+                font-size: 13px;
+                margin-bottom: 8px;
+                border: 1px solid var(--warn);
+                color: var(--warn);
+                background: rgba(240, 180, 41, 0.08);
+            }
+            .banner.error {
+                border-color: var(--err);
+                color: var(--err);
+                background: rgba(239, 91, 91, 0.08);
+            }
+            #toast {
+                position: fixed;
+                left: 50%;
+                bottom: 24px;
+                transform: translateX(-50%);
+                background: var(--card2);
+                border: 1px solid var(--border);
+                color: var(--text);
+                padding: 9px 16px;
+                border-radius: 8px;
+                font-size: 13px;
+                max-width: 80vw;
+                opacity: 0;
+                transition: opacity 0.25s;
+                pointer-events: none;
+                z-index: 99;
+            }
+            #toast.show {
+                opacity: 1;
+            }
+            #toast.error {
+                border-color: var(--err);
+                color: var(--err);
+            }
+
+            /* ── overview / stats ── */
+            .grid {
+                display: grid;
+                grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+                gap: 10px;
+            }
+            .stat {
+                background: var(--card2);
+                border-radius: 8px;
+                padding: 10px 12px;
+            }
+            .stat .k {
+                color: var(--dim);
+                font-size: 12px;
+            }
+            .stat .v {
+                font-size: 16px;
+                font-weight: 600;
+                margin-top: 2px;
+                word-break: break-all;
+            }
+            .stat .v.ok {
+                color: var(--ok);
+            }
+            .stat .v.err {
+                color: var(--err);
+            }
+
+            /* ── account cards ── */
+            .acc {
+                background: var(--card2);
+                border-radius: 8px;
+                padding: 12px 14px;
+                margin-bottom: 10px;
+            }
+            .acc:last-child {
+                margin-bottom: 0;
+            }
+            .acc .row {
+                display: flex;
+                flex-wrap: wrap;
+                gap: 6px 14px;
+                align-items: baseline;
+            }
+            .acc .email {
+                font-weight: 600;
+                word-break: break-all;
+            }
+            .acc .num {
+                font-size: 15px;
+                font-weight: 600;
+            }
+            .acc .num.up {
+                color: var(--ok);
+            }
+            .acc .num.err {
+                color: var(--err);
+            }
+            .chip {
+                display: inline-block;
+                padding: 1px 8px;
+                border-radius: 999px;
+                font-size: 12px;
+                background: var(--card);
+                border: 1px solid var(--border);
+                color: var(--dim);
+            }
+            .chip.ok {
+                color: var(--ok);
+                border-color: var(--ok);
+            }
+            .chip.err {
+                color: var(--err);
+                border-color: var(--err);
+            }
+            .chip.warn {
+                color: var(--warn);
+                border-color: var(--warn);
+            }
+            .acc .sub {
+                color: var(--dim);
+                font-size: 12px;
+                margin-top: 6px;
+                word-break: break-all;
+            }
+
+            /* ── daily bars ── */
+            .day {
+                margin-bottom: 10px;
+            }
+            .day:last-child {
+                margin-bottom: 0;
+            }
+            .day .head {
+                display: flex;
+                justify-content: space-between;
+                font-size: 13px;
+            }
+            .day .head b {
+                font-size: 14px;
+            }
+            .day .bar {
+                height: 8px;
+                background: var(--card2);
+                border-radius: 4px;
+                margin-top: 5px;
+                overflow: hidden;
+            }
+            .day .bar i {
+                display: block;
+                height: 100%;
+                background: var(--accent);
+                border-radius: 4px;
+            }
+            .day .detail {
+                color: var(--dim);
+                font-size: 12px;
+                margin-top: 3px;
+                word-break: break-all;
+            }
+
+            /* ── tables ── */
+            table {
+                width: 100%;
+                border-collapse: collapse;
+                font-size: 13px;
+            }
+            th,
+            td {
+                text-align: left;
+                padding: 6px 8px;
+                border-bottom: 1px solid var(--border);
+                vertical-align: top;
+            }
+            th {
+                color: var(--dim);
+                font-weight: 500;
+                font-size: 12px;
+                white-space: nowrap;
+            }
+            tr:last-child td {
+                border-bottom: 0;
+            }
+            td.num {
+                font-weight: 600;
+                white-space: nowrap;
+            }
+            td.num.up {
+                color: var(--ok);
+            }
+            td.num.err {
+                color: var(--err);
+            }
+
+            /* ── log ── */
+            .logcontrols {
+                display: flex;
+                gap: 8px;
+                margin-bottom: 8px;
+                flex-wrap: wrap;
+                align-items: center;
+            }
+            .logcontrols input {
+                flex: 1;
+                min-width: 140px;
+                padding: 6px 10px;
+                border-radius: 6px;
+                border: 1px solid var(--border);
+                background: var(--card2);
+                color: var(--text);
+                outline: none;
+            }
+            .logcontrols label {
+                color: var(--dim);
+                font-size: 12px;
+                display: flex;
+                align-items: center;
+                gap: 4px;
+            }
+            #log {
+                margin: 0;
+                padding: 10px;
+                background: #0a0d11;
+                border-radius: 8px;
+                font:
+                    12px/1.5 ui-monospace,
+                    SFMono-Regular,
+                    Menlo,
+                    Consolas,
+                    monospace;
+                max-height: 340px;
+                overflow: auto;
+                white-space: pre-wrap;
+                word-break: break-all;
+            }
+            #log .ll {
+                padding: 1px 0;
+                color: var(--dim);
+            }
+            #log .ll.l-info {
+                color: var(--text);
+            }
+            #log .ll.l-warn {
+                color: var(--warn);
+            }
+            #log .ll.l-error {
+                color: var(--err);
+            }
+            #log .ll.l-debug {
+                color: #6b7686;
+            }
+
+            .empty {
+                color: var(--dim);
+                font-size: 13px;
+                padding: 6px 0;
+            }
+            footer {
+                text-align: center;
+                color: var(--dim);
+                font-size: 12px;
+                padding: 10px 0 24px;
+            }
+        </style>
+    </head>
+    <body>
+        <div id="gate">
+            <div class="box">
+                <h1>微软奖励看板</h1>
+                <p>输入 API_TOKEN 登录(与 .env 中 API_TOKEN 一致)</p>
+                <input id="tokenInput" type="password" placeholder="API Token" autocomplete="off" />
+                <button id="tokenBtn">进入看板</button>
+                <div class="err" id="gateErr"></div>
+            </div>
+        </div>
+
+        <div id="app" class="hidden">
+            <header>
+                <h1>微软奖励看板 <small id="ver"></small></h1>
+                <div class="spacer"></div>
+                <div class="pill" id="statePill">—</div>
+                <button class="act" id="refreshBtn">刷新</button>
+                <button class="act" id="logoutBtn">退出</button>
+            </header>
+
+            <main>
+                <div id="banners"></div>
+
+                <section class="card">
+                    <h2>状态总览</h2>
+                    <div class="grid" id="overview"></div>
+                    <div
+                        class="sub"
+                        id="overviewSub"
+                        style="color: var(--dim); font-size: 12px; margin-top: 10px"
+                    ></div>
+                </section>
+
+                <section class="card">
+                    <h2>操作</h2>
+                    <div style="display: flex; gap: 8px; flex-wrap: wrap">
+                        <button class="act primary" id="startBtn">立即运行</button>
+                        <button class="act danger" id="stopBtn">停止</button>
+                        <button class="act danger" id="restartBtn">重启</button>
+                    </div>
+                </section>
+
+                <section class="card">
+                    <h2>每日积分 <span style="font-weight: 400" id="dailyTotal"></span></h2>
+                    <div id="daily"></div>
+                </section>
+
+                <section class="card">
+                    <h2>账号</h2>
+                    <div id="accounts"></div>
+                </section>
+
+                <section class="card">
+                    <h2>运行历史(内存中最近 20 次,重启后丢失)</h2>
+                    <div id="history"></div>
+                </section>
+
+                <section class="card">
+                    <h2>会话</h2>
+                    <div id="sessions"></div>
+                </section>
+
+                <section class="card">
+                    <h2>诊断</h2>
+                    <div id="diagnostics"></div>
+                </section>
+
+                <section class="card">
+                    <h2>实时日志</h2>
+                    <div class="logcontrols">
+                        <input id="logFilter" type="text" placeholder="过滤关键字…" />
+                        <label><input type="checkbox" id="autoScroll" checked /> 自动滚动</label>
+                        <button class="act" id="clearLogBtn">清空</button>
+                    </div>
+                    <div id="log"></div>
+                </section>
+            </main>
+            <footer>Microsoft Rewards Script · Web 看板</footer>
+        </div>
+
+        <div id="toast"></div>
+
+        <script>
+            ;(() => {
+                'use strict'
+
+                const TOKEN_KEY = 'mrs_api_token'
+                const SOURCE_LABELS = {
+                    search: '搜索',
+                    bonus: '附加搜索',
+                    read: '阅读',
+                    checkIn: '签到',
+                    claimBonus: '领取奖励积分',
+                    claimReward: '领奖',
+                    urlReward: 'URL 奖励',
+                    dailySet: '每日任务',
+                    morePromotions: '更多推广',
+                    punchCards: '打卡任务',
+                    visualSearch: '视觉搜索',
+                    appReward: 'App 推广',
+                    quiz: '问答',
+                    promo: '推广活动'
+                }
+                const PLATFORM_LABELS = { mobile: '移动端', desktop: '桌面端' }
+
+                const $ = id => document.getElementById(id)
+                const esc = s =>
+                    String(s ?? '').replace(
+                        /[&<>"']/g,
+                        c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]
+                    )
+
+                let token = localStorage.getItem(TOKEN_KEY) || ''
+                let sse = null
+                let fastTimer = null
+                let slowTimer = null
+                let lastPoints = null
+                let lastAccounts = null
+
+                // ── utils ──────────────────────────────────────────────
+                function toast(msg, isError = false, ms = 2600) {
+                    const el = $('toast')
+                    el.textContent = msg
+                    el.classList.toggle('error', isError)
+                    el.classList.add('show')
+                    clearTimeout(toast._t)
+                    toast._t = setTimeout(() => el.classList.remove('show'), ms)
+                }
+
+                function fmtTime(value) {
+                    if (!value) return '—'
+                    const d = new Date(value)
+                    if (isNaN(d)) return String(value)
+                    return d.toLocaleString('zh-CN', {
+                        hour12: false,
+                        month: '2-digit',
+                        day: '2-digit',
+                        hour: '2-digit',
+                        minute: '2-digit'
+                    })
+                }
+
+                function fmtDuration(minutes) {
+                    if (minutes == null || !Number.isFinite(Number(minutes))) return '—'
+                    const m = Math.round(Number(minutes))
+                    return m >= 60 ? `${Math.floor(m / 60)} 小时 ${m % 60} 分` : `${m} 分钟`
+                }
+
+                function ago(value) {
+                    if (!value) return '—'
+                    const d = new Date(value)
+                    if (isNaN(d)) return String(value)
+                    const s = Math.max(0, Math.floor((Date.now() - d.getTime()) / 1000))
+                    if (s < 60) return `${s} 秒前`
+                    if (s < 3600) return `${Math.floor(s / 60)} 分钟前`
+                    if (s < 86400) return `${Math.floor(s / 3600)} 小时前`
+                    return `${Math.floor(s / 86400)} 天前`
+                }
+
+                function sourceLabel(key) {
+                    return SOURCE_LABELS[key] ?? key
+                }
+
+                // ── api ────────────────────────────────────────────────
+                async function api(pathname, options = {}) {
+                    const res = await fetch(pathname, {
+                        ...options,
+                        headers: {
+                            ...(options.body ? { 'Content-Type': 'application/json' } : {}),
+                            ...(options.headers || {}),
+                            Authorization: `Bearer ${token}`
+                        }
+                    })
+                    if (res.status === 401) {
+                        showGate('Token 已失效,请重新输入')
+                        throw new Error('unauthorized')
+                    }
+                    const data = await res.json().catch(() => ({}))
+                    if (!res.ok) throw new Error(data.error || `${res.status} ${res.statusText}`)
+                    return data
+                }
+
+                async function fetchBlobUrl(pathname) {
+                    const res = await fetch(pathname, { headers: { Authorization: `Bearer ${token}` } })
+                    if (!res.ok) throw new Error(`${res.status} ${res.statusText}`)
+                    return URL.createObjectURL(await res.blob())
+                }
+
+                // ── token gate ─────────────────────────────────────────
+                function showGate(message = '') {
+                    $('gateErr').textContent = message
+                    $('gate').classList.remove('hidden')
+                    $('app').classList.add('hidden')
+                    stopTimers()
+                    if (sse) {
+                        sse.close()
+                        sse = null
+                    }
+                    setTimeout(() => $('tokenInput').focus(), 50)
+                }
+
+                function showApp() {
+                    $('gate').classList.add('hidden')
+                    $('app').classList.remove('hidden')
+                    $('gateErr').textContent = ''
+                }
+
+                async function tryLogin(value) {
+                    const previous = token
+                    token = value.trim()
+                    try {
+                        await api('/status')
+                        localStorage.setItem(TOKEN_KEY, token)
+                        showApp()
+                        boot()
+                    } catch (err) {
+                        token = previous
+                        if (err.message !== 'unauthorized') $('gateErr').textContent = `登录失败:${err.message}`
+                    }
+                }
+
+                // ── SSE live log ───────────────────────────────────────
+                function connectSSE() {
+                    if (sse) sse.close()
+                    sse = new EventSource(`/events?token=${encodeURIComponent(token)}&replay=100`)
+
+                    sse.addEventListener('hello', ev => {
+                        try {
+                            renderStatus(JSON.parse(ev.data))
+                        } catch {}
+                    })
+                    sse.addEventListener('status', ev => {
+                        try {
+                            renderStatus(JSON.parse(ev.data))
+                        } catch {}
+                        refreshFast()
+                    })
+                    sse.addEventListener('log', ev => {
+                        try {
+                            appendLog(JSON.parse(ev.data))
+                        } catch {}
+                    })
+                    sse.onerror = () => {
+                        /* browser auto-reconnects */
+                    }
+                }
+
+                const logLines = []
+                function appendLog(entry) {
+                    const raw = entry.raw ?? entry.message ?? ''
+                    logLines.push({ raw, level: entry.level || 'info' })
+                    if (logLines.length > 1000) logLines.shift()
+
+                    const div = document.createElement('div')
+                    div.className = `ll l-${entry.level || 'info'}`
+                    div.textContent = raw
+                    const filter = $('logFilter').value.trim()
+                    if (filter && !raw.toLowerCase().includes(filter.toLowerCase())) div.style.display = 'none'
+                    const log = $('log')
+                    log.appendChild(div)
+                    while (log.childElementCount > 1000) log.removeChild(log.firstChild)
+                    if ($('autoScroll').checked) log.scrollTop = log.scrollHeight
+                }
+
+                function applyLogFilter() {
+                    const filter = $('logFilter').value.trim().toLowerCase()
+                    for (let i = 0; i < logLines.length; i++) {
+                        const child = $('log').children[i]
+                        if (!child) break
+                        const show = !filter || logLines[i].raw.toLowerCase().includes(filter)
+                        child.style.display = show ? '' : 'none'
+                    }
+                }
+
+                // ── renderers ──────────────────────────────────────────
+                function setPill(el, state) {
+                    el.textContent =
+                        { running: '运行中', starting: '启动中', stopping: '停止中', idle: '空闲' }[state] ?? state
+                    el.className = `pill ${state || ''}`
+                }
+
+                function stat(k, v, cls = '') {
+                    return `<div class="stat"><div class="k">${esc(k)}</div><div class="v ${cls}">${esc(v)}</div></div>`
+                }
+
+                function renderStatus(status) {
+                    if (!status || !status.state) return
+                    setPill($('statePill'), status.state)
+                    $('ver').textContent = status.version ? `v${status.version}` : ''
+
+                    const run = status.run || {}
+                    const overview = $('overview')
+                    if (status.state === 'idle') {
+                        overview.innerHTML = [
+                            stat('状态', '空闲'),
+                            stat(
+                                '上次退出码',
+                                status.lastExit == null ? '—' : String(status.lastExit),
+                                status.lastExit === 0 ? 'ok' : 'err'
+                            ),
+                            stat('最近一次获得积分', run.collected ?? 0, (run.collected ?? 0) > 0 ? 'ok' : '')
+                        ].join('')
+                    } else {
+                        overview.innerHTML = [
+                            stat('当前账号', run.live?.currentAccount ?? '—'),
+                            stat('本次已获得', run.collected ?? 0, 'ok'),
+                            stat('当前余额', run.live?.currentBalance ?? '—'),
+                            stat('已运行', fmtDuration(minutesSince(status.startedAt)))
+                        ].join('')
+                    }
+
+                    const subs = []
+                    if (run.pendingDelay) {
+                        subs.push(
+                            `等待 ${run.pendingDelay.seconds} 秒后开始:${run.pendingDelay.nextEmail || '下一账号'}`
+                        )
+                    }
+                    if (run.accountsTotal != null) {
+                        const done = (run.accounts || []).filter(a => a.success != null).length
+                        subs.push(`账号进度 ${done}/${run.accountsTotal}`)
+                    }
+                    subs.push(`命令:${status.command || '—'}`)
+                    $('overviewSub').textContent = subs.join(' · ')
+                }
+
+                function minutesSince(startedAt) {
+                    if (!startedAt) return null
+                    const d = new Date(startedAt)
+                    if (isNaN(d)) return null
+                    return (Date.now() - d.getTime()) / 60000
+                }
+
+                function renderPoints(p) {
+                    lastPoints = p
+                    if (!p) return
+                    renderAccounts(lastAccounts)
+                }
+
+                function renderAccounts(stats) {
+                    lastAccounts = stats
+                    const el = $('accounts')
+                    if (!stats || !stats.accounts || !stats.accounts.length) {
+                        el.innerHTML = '<div class="empty">未配置账号</div>'
+                        return
+                    }
+
+                    const liveByEmail = {}
+                    for (const a of lastPoints?.accounts || []) liveByEmail[a.email] = a
+
+                    el.innerHTML = stats.accounts
+                        .map(a => {
+                            const live = liveByEmail[a.email] || {}
+                            const chips = []
+                            if (live.success === true || a.lastSuccess) chips.push('<span class="chip ok">成功</span>')
+                            if (live.success === false || a.lastError)
+                                chips.push(
+                                    `<span class="chip err">${esc((live.error || a.lastError || '失败').slice(0, 40))}</span>`
+                                )
+                            if (live.earnable) {
+                                chips.push(
+                                    `<span class="chip">可赚 移动 ${esc(live.earnable.mobile ?? '—')} / 浏览器 ${esc(live.earnable.browser ?? '—')} / App ${esc(live.earnable.app ?? '—')}</span>`
+                                )
+                            }
+                            const sp = live.streakProtection
+                            if (sp && sp.enabled)
+                                chips.push(`<span class="chip">连续保护 剩 ${esc(sp.remainingDays ?? '—')} 天</span>`)
+
+                            const bySource =
+                                live.bySource && Object.keys(live.bySource).length
+                                    ? Object.entries(live.bySource)
+                                          .map(([k, v]) => `${sourceLabel(k)} +${v}`)
+                                          .join(' · ')
+                                    : ''
+                            return `
+                <div class="acc">
+                    <div class="row">
+                        <span class="email">${esc(a.email)}</span>
+                        <span class="num">${esc(live.balance ?? '—')} 分</span>
+                        <span class="num up">本次 +${esc(live.collected ?? 0)}</span>
+                    </div>
+                    <div class="row" style="margin-top:6px">${chips.join('')}</div>
+                    ${bySource ? `<div class="sub">积分来源:${esc(bySource)}</div>` : ''}
+                    <div class="sub">累计获得 ${esc(a.totalCollected ?? 0)} 分 · 共 ${esc(a.runs ?? 0)} 次运行 · 连续成功 ${esc(a.successStreak ?? 0)} 次 · 上次运行 ${esc(ago(a.lastRunAt))}</div>
+                </div>`
+                        })
+                        .join('')
+                }
+
+                function renderDaily(data) {
+                    const el = $('daily')
+                    if (!data || !data.days || !data.days.length) {
+                        el.innerHTML = `<div class="empty">${esc(data?.note || '暂无日志数据(需要挂载 ./logs 卷)')}</div>`
+                        $('dailyTotal').textContent = ''
+                        return
+                    }
+                    $('dailyTotal').textContent = `近 ${data.days.length} 天合计 ${data.total} 分`
+                    const max = Math.max(...data.days.map(d => d.collected), 1)
+                    el.innerHTML = data.days
+                        .map(
+                            d => `
+            <div class="day">
+                <div class="head"><span>${esc(d.date)}</span><b>${esc(d.collected)} 分</b></div>
+                <div class="bar"><i style="width:${Math.round((d.collected / max) * 100)}%"></i></div>
+                ${
+                    d.runs.length
+                        ? `<div class="detail">${esc(
+                              d.runs
+                                  .map(r => {
+                                      const accounts = (r.accounts || [])
+                                          .map(
+                                              a =>
+                                                  `${(a.email || '?').split('@')[0]} +${a.collected}${r.success === false ? '(有失败)' : ''}`
+                                          )
+                                          .join(', ')
+                                      return accounts || `运行 +${r.collected}`
+                                  })
+                                  .join(' · ')
+                          )}</div>`
+                        : ''
+                }
+            </div>`
+                        )
+                        .join('')
+                }
+
+                function renderHistory(data) {
+                    const el = $('history')
+                    const runs = data?.runs || []
+                    if (!runs.length) {
+                        el.innerHTML = '<div class="empty">暂无运行记录(API 模式下的运行会记录在这里)</div>'
+                        return
+                    }
+                    el.innerHTML = `<table><thead><tr>
+            <th>结束时间</th><th>退出码</th><th>获得积分</th><th>账号</th>
+        </tr></thead><tbody>${runs
+            .map(
+                r => `
+            <tr>
+                <td>${esc(fmtTime(r.endedAt || r.startedAt))}</td>
+                <td class="num ${r.exit === 0 ? 'up' : 'err'}">${esc(r.exit ?? '—')}</td>
+                <td class="num ${r.collected > 0 ? 'up' : ''}">+${esc(r.collected ?? 0)}</td>
+                <td>${esc((r.accounts || []).map(a => `${(a.email || '?').split('@')[0]}:${a.collected ?? 0}${a.success === false ? '(失败)' : ''}`).join(', ') || '—')}</td>
+            </tr>`
+            )
+            .join('')}</tbody></table>`
+                }
+
+                function renderSessions(data) {
+                    const el = $('sessions')
+                    if (!data || !data.sessions || !data.sessions.length) {
+                        el.innerHTML = `<div class="empty">${esc(data?.databaseExists === false ? 'sessions.db 不存在(检查 sessions 卷挂载)' : '暂无会话数据')}</div>`
+                        return
+                    }
+                    const byEmail = {}
+                    for (const s of data.sessions) (byEmail[s.email] ??= []).push(s)
+                    el.innerHTML = Object.entries(byEmail)
+                        .map(
+                            ([email, list]) => `
+            <div class="acc">
+                <div class="row"><span class="email">${esc(email)}</span></div>
+                <div class="row" style="margin-top:6px">
+                    ${list.map(s => `<span class="chip">${esc(PLATFORM_LABELS[s.platform] || s.platform)} · ${esc(s.cookieCount ?? 0)} cookie · ${esc(fmtTime(s.updatedAt))}</span>`).join('')}
+                </div>
+            </div>`
+                        )
+                        .join('')
+                }
+
+                function renderDiagnostics(data) {
+                    const el = $('diagnostics')
+                    const entries = data?.entries || []
+                    if (!entries.length) {
+                        el.innerHTML = '<div class="empty">没有错误诊断记录</div>'
+                        return
+                    }
+                    el.innerHTML = entries
+                        .map(
+                            d => `
+            <div class="acc">
+                <div class="row">
+                    <span class="chip err">${esc(d.name)}</span>
+                    <span class="sub" style="margin:0">${esc(fmtTime(d.createdAt))}</span>
+                    ${d.hasScreenshot ? `<button class="act" data-shot="${esc(d.name)}">查看截图</button>` : ''}
+                </div>
+                ${d.error ? `<div class="sub">${esc(d.error.slice(0, 300))}</div>` : ''}
+            </div>`
+                        )
+                        .join('')
+                    for (const btn of el.querySelectorAll('[data-shot]')) {
+                        btn.onclick = async () => {
+                            try {
+                                const url = await fetchBlobUrl(`/diagnostics/${btn.dataset.shot}/screenshot.png`)
+                                window.open(url, '_blank')
+                            } catch (err) {
+                                toast(`截图打开失败:${err.message}`, true)
+                            }
+                        }
+                    }
+                }
+
+                function renderBanners({ authRequired, databaseExists, schedule }) {
+                    const el = $('banners')
+                    const parts = []
+                    if (authRequired === false) {
+                        parts.push(
+                            '<div class="banner error">未设置 API_TOKEN:API 对局域网完全开放,任何人都能启动/停止运行并读取日志。请在 .env 与 compose 中配置 API_TOKEN。</div>'
+                        )
+                    }
+                    if (databaseExists === false) {
+                        parts.push(
+                            '<div class="banner error">sessions.db 不存在:会话无法持久化,下次运行将重新登录。检查 compose 的 ./sessions 卷挂载。</div>'
+                        )
+                    }
+                    if (schedule && schedule.enabled === false) {
+                        parts.push('<div class="banner">定时任务已禁用(API /schedule 可修改),需要手动触发运行。</div>')
+                    }
+                    el.innerHTML = parts.join('')
+                }
+
+                // ── refresh ────────────────────────────────────────────
+                async function refreshFast() {
+                    try {
+                        const status = await api('/status')
+                        renderStatus(status)
+                    } catch {}
+                    try {
+                        renderPoints(await api('/points'))
+                    } catch {}
+                }
+
+                async function refreshSlow() {
+                    try {
+                        const [accounts, daily, history, sessions, schedule, diag, apiIndex] = await Promise.all([
+                            api('/accounts'),
+                            api('/history/daily?days=14'),
+                            api('/history'),
+                            api('/sessions'),
+                            api('/schedule'),
+                            api('/diagnostics'),
+                            api('/api')
+                        ])
+                        renderAccounts(accounts)
+                        renderDaily(daily)
+                        renderHistory(history)
+                        renderSessions(sessions)
+                        renderBanners({
+                            authRequired: apiIndex.authRequired,
+                            databaseExists: sessions.databaseExists,
+                            schedule
+                        })
+                    } catch {}
+                    try {
+                        renderSchedule(await api('/schedule'))
+                    } catch {}
+                }
+
+                function renderSchedule(s) {
+                    if (!s) return
+                    const cron = $('overviewSub')
+                    const text = `计划:${s.cron || '—'}${s.enabled === false ? '(已禁用)' : ''}`
+                    cron.textContent = `${cron.textContent.split(' · 计划:')[0]} · ${text}`
+                }
+
+                function refreshAll() {
+                    refreshFast()
+                    refreshSlow()
+                }
+
+                function stopTimers() {
+                    clearInterval(fastTimer)
+                    clearInterval(slowTimer)
+                    fastTimer = slowTimer = null
+                }
+
+                function boot() {
+                    connectSSE()
+                    refreshAll()
+                    stopTimers()
+                    fastTimer = setInterval(() => {
+                        if (!document.hidden) refreshFast()
+                    }, 8000)
+                    slowTimer = setInterval(() => {
+                        if (!document.hidden) refreshSlow()
+                    }, 60000)
+                }
+
+                // ── actions ────────────────────────────────────────────
+                async function runAction(pathname, confirmText) {
+                    if (confirmText && !window.confirm(confirmText)) return
+                    for (const b of [$('startBtn'), $('stopBtn'), $('restartBtn')]) b.disabled = true
+                    try {
+                        const res = await api(pathname, { method: 'POST', body: '{}' })
+                        toast(res.message || res.state || '操作已提交')
+                    } catch (err) {
+                        if (err.message !== 'unauthorized') toast(`操作失败:${err.message}`, true)
+                    } finally {
+                        for (const b of [$('startBtn'), $('stopBtn'), $('restartBtn')]) b.disabled = false
+                        refreshFast()
+                    }
+                }
+
+                // ── wiring ─────────────────────────────────────────────
+                $('tokenBtn').onclick = () => tryLogin($('tokenInput').value)
+                $('tokenInput').addEventListener('keydown', ev => {
+                    if (ev.key === 'Enter') tryLogin($('tokenInput').value)
+                })
+                $('logoutBtn').onclick = () => {
+                    localStorage.removeItem(TOKEN_KEY)
+                    token = ''
+                    showGate('已退出')
+                }
+                $('refreshBtn').onclick = refreshAll
+                $('startBtn').onclick = () => runAction('/start', null)
+                $('stopBtn').onclick = () => runAction('/stop', '确定要停止当前运行吗?')
+                $('restartBtn').onclick = () => runAction('/restart', '确定要重启运行吗?')
+                $('clearLogBtn').onclick = () => {
+                    logLines.length = 0
+                    $('log').innerHTML = ''
+                }
+                $('logFilter').addEventListener('input', applyLogFilter)
+
+                if (token) {
+                    tryLogin(token) // silent resume; on 401 the gate reappears
+                } else {
+                    showGate()
+                }
+            })()
+        </script>
+    </body>
+</html>

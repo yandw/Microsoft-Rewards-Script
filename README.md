@@ -258,6 +258,8 @@ docker compose restart          # 重启（不重建）
 - `GET /events` SSE 实时日志流；会话查询与删除
 - 完整文档见 [`scripts/api/README.md`](scripts/api/README.md)
 
+**内置 Web 看板**：`API_MODE=true` 后浏览器直接打开 `http://<host>:3010/` 即可（无需安装任何东西）。首次输入 `API_TOKEN` 后即可查看运行状态、各账号实时积分、每日积分历史（基于日志回放，需挂载 `./logs` 卷）、运行历史、会话、诊断截图与实时日志，并支持一键启动/停止/重启。Docker 部署记得设置 `API_TOKEN`（compose 会从 `.env` 插值并强制校验）。
+
 配套 Web 面板推荐 [Rewards Dashboard](https://github.com/mgrimace/rewards-dashboard)，可管理运行、账户、调度、日志、积分。
 
 ---

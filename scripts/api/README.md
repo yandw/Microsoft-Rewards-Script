@@ -35,6 +35,7 @@ other scripts in the project.
         - [Run with authentication from the command line](#run-with-authentication-from-the-command-line)
         - [Run with authentication from `.env`](#run-with-authentication-from-env)
         - [Connect a dashboard](#connect-a-dashboard)
+        - [Built-in web dashboard](#built-in-web-dashboard)
         - [Verify the API](#verify-the-api)
     - [Authentication](#authentication)
         - [Bearer token](#bearer-token)
@@ -53,6 +54,7 @@ other scripts in the project.
         - [`GET /logs`](#get-logs)
         - [`GET /errors`](#get-errors)
         - [`GET /history`](#get-history)
+        - [`GET /history/daily`](#get-historydaily)
         - [`GET /accounts`](#get-accounts)
     - [Session management](#session-management)
         - [`GET /sessions`](#get-sessions)
@@ -261,6 +263,29 @@ CONTROL_API_TOKEN=replace-with-the-same-token
 Leave `CONTROL_API_TOKEN` empty only when the API is intentionally running
 without authentication.
 
+### Built-in web dashboard
+
+The API serves a bundled, dependency-free dashboard (in Chinese) directly from
+`scripts/api/dashboard/index.html`. Open the API base URL in a browser:
+
+```
+http://127.0.0.1:3010/
+```
+
+The page itself is served unauthenticated (it contains no data), then asks for
+the `API_TOKEN` once and stores it in the browser's `localStorage`. It shows
+live status, per-account points, daily point history, in-memory run history,
+stored sessions, diagnostics, and a live log stream, plus start/stop/restart
+buttons. Config and cron edits stay environment-driven and are intentionally
+not part of the page.
+
+The daily history view replays `logs/YYYY-MM-DD.log` files, so in Docker the
+`./logs` volume must be mounted, otherwise history is lost when the container
+is recreated.
+
+If `scripts/api/dashboard/index.html` is missing, `GET /` falls back to the
+JSON endpoint index.
+
 ### Verify the API
 
 For an unauthenticated server:
@@ -300,8 +325,9 @@ repository's `package.json`.
 When `API_TOKEN` is unset, every endpoint is open. This is acceptable only when
 the API is bound to a trusted loopback interface.
 
-When `API_TOKEN` is set, **every endpoint** requires the token, including `/`,
-`/health`, diagnostic files, and the SSE stream.
+When `API_TOKEN` is set, **every endpoint** requires the token, including
+`/api`, `/health`, diagnostic files, and the SSE stream. The only exception is
+`GET /` serving the dashboard HTML shell, which contains no data.
 
 The server token can be configured either persistently with `API_TOKEN` or for
 a one-time launch with `npm run api -- --token "YOUR_API_TOKEN"`. An environment
@@ -410,13 +436,15 @@ server itself remains dependency-free.
 
 | Method | Path                            | Purpose                                                           |
 | ------ | ------------------------------- | ----------------------------------------------------------------- |
-| `GET`  | `/`                             | API name, version, authentication state, and endpoint index.      |
+| `GET`  | `/`                             | Web dashboard HTML shell (unauthenticated; JSON index fallback).  |
+| `GET`  | `/api`                          | API name, version, authentication state, and endpoint index.      |
 | `GET`  | `/health`                       | Lightweight liveness and process-state check.                     |
 | `GET`  | `/status`                       | Complete process and parsed run state.                            |
 | `GET`  | `/points`                       | Simplified live point totals for dashboard polling.               |
 | `GET`  | `/logs`                         | Buffered structured logs.                                         |
 | `GET`  | `/errors`                       | Recent warning/error logs and per-account failures.               |
 | `GET`  | `/history`                      | Completed runs retained by this API process.                      |
+| `GET`  | `/history/daily`                | Per-day, per-account collected points replayed from log files.    |
 | `GET`  | `/accounts`                     | Safe summaries of configured accounts and recent run statistics.  |
 | `GET`  | `/sessions`                     | Stored account/platform session metadata without secret contents. |
 | `GET`  | `/diagnostics`                  | List available error-capture directories.                         |
@@ -443,20 +471,30 @@ server itself remains dependency-free.
 
 ### `GET /`
 
+Serves the built-in web dashboard HTML shell. This route is intentionally
+**unauthenticated** even when `API_TOKEN` is set: the page contains no data and
+authenticates its own fetches with the token. Every data endpoint behind it
+still requires authentication.
+
+If the dashboard file is missing, the route falls back to the JSON endpoint
+index (same payload as `GET /api`).
+
+### `GET /api`
+
 Returns a machine-readable endpoint index:
 
 **cURL**
 
 ```bash
 curl --request GET \
-  --url http://127.0.0.1:3010/ \
+  --url http://127.0.0.1:3010/api \
   --header 'Authorization: Bearer YOUR_API_TOKEN'
 ```
 
 **Axios**
 
 ```js
-const { data } = await api.get('/')
+const { data } = await api.get('/api')
 console.log(data)
 ```
 
@@ -474,6 +512,7 @@ console.log(data)
         "GET /logs",
         "GET /errors",
         "GET /history",
+        "GET /history/daily?days=30",
         "GET /accounts",
         "GET /sessions",
         "GET /diagnostics",
@@ -892,7 +931,72 @@ console.log(data.runs)
 ```
 
 This history is not durable. A dashboard that needs charts or long-term history
-should store the returned completion data in its own database.
+should use `GET /history/daily` or store the returned completion data in its
+own database.
+
+### `GET /history/daily`
+
+Aggregates per-day, per-account collected points by replaying the bot's log
+files (`logs/YYYY-MM-DD.log`, 90-day retention) through the same parser the
+live endpoints use. Unlike `/history`, this survives API restarts as long as
+the log files exist — in Docker, mount the `./logs` volume.
+
+Query parameters:
+
+| Name   | Default | Range | Purpose                          |
+| ------ | ------- | ----- | -------------------------------- |
+| `days` | `30`    | 1–90  | How many recent day files to scan. |
+
+Days are returned newest-first. A run whose `RUN-END` never appeared (killed,
+or split across midnight) is still listed with `finished: false` when its
+accounts are visible in the file. Finished runs only list accounts that
+reached `ACCOUNT-END` or a failure marker, because parallel bot processes
+append to the same day file and live point lines cannot be attributed to a
+specific run.
+
+**cURL**
+
+```bash
+curl --request GET \
+  --url 'http://127.0.0.1:3010/history/daily?days=7' \
+  --header 'Authorization: Bearer YOUR_API_TOKEN'
+```
+
+**Axios**
+
+```js
+const { data } = await api.get('/history/daily', { params: { days: 7 } })
+console.log(data.days)
+```
+
+```jsonc
+{
+    "dir": "/usr/src/microsoft-rewards-script/logs",
+    "requestedDays": 7,
+    "days": [
+        {
+            "date": "2026-11-22",
+            "collected": 270,
+            "runs": [
+                {
+                    "finishedAt": "2026-11-22 17:40:29.284",
+                    "finished": true,
+                    "success": true,
+                    "collected": 270,
+                    "runtimeMinutes": 157.9,
+                    "accounts": [
+                        { "email": "user@example.com", "collected": 270, "finalPoints": 270, "success": true }
+                    ]
+                }
+            ]
+        }
+    ],
+    "total": 270
+}
+```
+
+When the logs directory does not exist, `days` is empty and `note` explains
+why.
 
 ### `GET /accounts`
 
