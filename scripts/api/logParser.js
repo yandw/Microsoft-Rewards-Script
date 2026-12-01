@@ -83,6 +83,7 @@ function ensureAccount(state, email) {
             durationSeconds: null,
             success: null,
             error: null,
+            checkInError: null,
             live: {
                 balance: null, // latest known available-points balance
                 gained: 0, // points earned so far this run (per this account)
@@ -367,6 +368,14 @@ export function applyLogToRunState(state, entry) {
     }
 
     if (!entry.parsed) return null
+
+    if (entry.level === 'error' && entry.title === 'DAILY-CHECK-IN' && entry.user) {
+        const account = state.accounts[state.userToEmail[entry.user]]
+        if (account) {
+            account.checkInError = msg.replace(/^每日签到出错\s*\|\s*message=/, '')
+            return 'check-in-error'
+        }
+    }
 
     if (applyLivePoints(state, entry)) return 'points'
     const edgeBrowsingEvent = applyEdgeBrowsing(state, entry)

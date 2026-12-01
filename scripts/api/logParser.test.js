@@ -14,6 +14,31 @@ function apply(state, raw, receivedAt) {
     return entry
 }
 
+test('keeps a mobile check-in failure with its account through the final summary', () => {
+    const state = createRunState()
+    apply(state, line('alpha', 'ACCOUNT-START', '开始处理账户: alpha@example.com | geoLocale: CN | locale: zh-CN'))
+    apply(state, line('beta', 'ACCOUNT-START', '开始处理账户: beta@example.com | geoLocale: CN | locale: zh-CN'))
+
+    const reason = '签到未确认到账 | pointsGained=0 | currentBalance=797 | state=unknown'
+    apply(state, line('alpha', 'DAILY-CHECK-IN', `每日签到出错 | message=${reason}`, 'ERROR', 'MOBILE'))
+
+    assert.equal(state.accounts['alpha@example.com'].success, null)
+    assert.equal(state.accounts['beta@example.com'].checkInError, null)
+    apply(
+        state,
+        line(
+            'alpha',
+            'ACCOUNT-END',
+            '账户存在失败活动: alpha@example.com | 获得积分=60 | 原余额=797 | 现余额=857 | 持续秒数=120'
+        )
+    )
+
+    const [account] = summarizeRunState(state).accounts
+    assert.equal(account.success, false)
+    assert.equal(account.collectedPoints, 60)
+    assert.equal(account.checkInError, reason)
+})
+
 test('parses the logger envelope and strips ANSI formatting', () => {
     const entry = parseLogLine(
         `\u001b[32m${line('account.n', 'LOGIN', 'Starting login process', 'INFO', 'MOBILE')}\u001b[39m`

@@ -191,6 +191,7 @@ export class ProcessManager extends EventEmitter {
             edgeBrowsing: a.edgeBrowsing,
             done: a.success != null,
             success: a.success,
+            checkInError: a.checkInError,
             error: a.error
         }))
 

@@ -742,19 +742,26 @@
 
                     const run = status.run || {}
                     const overview = $('overview')
+                    const exit = status.lastExit
                     if (status.state === 'idle') {
                         overview.innerHTML = [
                             stat('状态', '空闲'),
                             stat(
-                                '上次退出码',
-                                status.lastExit == null ? '—' : String(status.lastExit),
-                                status.lastExit === 0 ? 'ok' : 'err'
+                                '上次运行结果',
+                                exit?.signal
+                                    ? `已中断 (${exit.signal})`
+                                    : exit?.code === 0
+                                      ? '正常结束'
+                                      : exit
+                                        ? `异常退出${exit.code == null ? '' : ` (${exit.code})`}`
+                                        : '—',
+                                exit ? (exit.code === 0 && !exit.signal ? 'ok' : 'err') : ''
                             ),
                             stat('最近一次获得积分', run.collected ?? 0, (run.collected ?? 0) > 0 ? 'ok' : '')
                         ].join('')
                     } else {
                         overview.innerHTML = [
-                            stat('当前账号', run.live?.currentAccount ?? '—'),
+                            stat('当前账号', run.pendingDelay ? '等待下一账号' : (run.live?.currentAccount ?? '—')),
                             stat('本次已获得', run.collected ?? 0, 'ok'),
                             stat('当前余额', run.live?.currentBalance ?? '—'),
                             stat('已运行', fmtDuration(minutesSince(status.startedAt)))
@@ -769,7 +776,7 @@
                     }
                     if (run.accountsTotal != null) {
                         const done = (run.accounts || []).filter(a => a.success != null).length
-                        subs.push(`账号进度 ${done}/${run.accountsTotal}`)
+                        subs.push(`已结束 ${done}/${run.accountsTotal} 个账号`)
                     }
                     subs.push(`命令:${status.command || '—'}`)
                     $('overviewSub').textContent = subs.join(' · ')
@@ -796,18 +803,29 @@
                         return
                     }
 
-                    const liveByEmail = {}
-                    for (const a of lastPoints?.accounts || []) liveByEmail[a.email] = a
+                    const liveByEmail = new Map((lastPoints?.accounts || []).map(a => [a.email, a]))
+                    const running = lastPoints?.running
+                    const includesAll = lastPoints?.accountsTotal === stats.accounts.length
 
                     el.innerHTML = stats.accounts
                         .map(a => {
-                            const live = liveByEmail[a.email] || {}
-                            const chips = []
-                            if (live.success === true || a.lastSuccess) chips.push('<span class="chip ok">成功</span>')
-                            if (live.success === false || a.lastError)
-                                chips.push(
-                                    `<span class="chip err">${esc((live.error || a.lastError || '失败').slice(0, 40))}</span>`
-                                )
+                            const live = liveByEmail.get(a.email) || {}
+                            let label = '无本轮记录'
+                            let tone = ''
+                            if (live.success === true) {
+                                label = '成功完成'
+                                tone = 'ok'
+                            } else if (live.success === false) {
+                                label = '已结束，有失败活动'
+                                tone = 'err'
+                            } else if (liveByEmail.has(a.email)) {
+                                label = running ? '运行中' : '中途停止'
+                                tone = running ? '' : 'warn'
+                            } else if (includesAll) {
+                                label = running ? '等待运行' : '未运行'
+                            }
+                            const chips = [`<span class="chip ${tone}">${label}</span>`]
+                            const issue = live.error || (live.checkInError && `每日签到：${live.checkInError}`)
                             if (live.earnable) {
                                 chips.push(
                                     `<span class="chip">可赚 移动 ${esc(live.earnable.mobile ?? '—')} / 浏览器 ${esc(live.earnable.browser ?? '—')} / App ${esc(live.earnable.app ?? '—')}</span>`
@@ -826,11 +844,12 @@
                             return `
                 <div class="acc">
                     <div class="row">
-                        <span class="email">${esc(a.email)}</span>
+                        <span class="email">${esc(a.index)} 号 · ${esc(a.email)}</span>
                         <span class="num">${esc(live.balance ?? '—')} 分</span>
-                        <span class="num up">本次 +${esc(live.collected ?? 0)}</span>
+                        ${live.collected != null ? `<span class="num up">本次 +${esc(live.collected)}</span>` : ''}
                     </div>
                     <div class="row" style="margin-top:6px">${chips.join('')}</div>
+                    ${issue ? `<div class="sub">${esc(issue)}</div>` : ''}
                     ${bySource ? `<div class="sub">积分来源:${esc(bySource)}</div>` : ''}
                     <div class="sub">累计获得 ${esc(a.totalCollected ?? 0)} 分 · 共 ${esc(a.runs ?? 0)} 次运行 · 连续成功 ${esc(a.successStreak ?? 0)} 次 · 上次运行 ${esc(ago(a.lastRunAt))}</div>
                 </div>`
@@ -861,7 +880,7 @@
                                       const accounts = (r.accounts || [])
                                           .map(
                                               a =>
-                                                  `${(a.email || '?').split('@')[0]} +${a.collected}${r.success === false ? '(有失败)' : ''}`
+                                                  `${(a.email || '?').split('@')[0]} +${a.collected}${a.success === false ? '(有失败)' : ''}`
                                           )
                                           .join(', ')
                                       return accounts || `运行 +${r.collected}`
